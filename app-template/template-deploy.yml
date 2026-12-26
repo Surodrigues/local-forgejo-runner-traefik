@@ -1,0 +1,57 @@
+name: Build e Deploy Automático
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-and-deploy:
+    runs-on: docker
+    steps:
+      - name: 1. Baixar código do repositório
+        uses: actions/checkout@v4
+
+      - name: 2. Carregar variáveis do .template.env
+        run: |
+          if [ ! -f .template.env ]; then
+            echo "Erro: Arquivo .template.env não encontrado na raiz do repositório!"
+            exit 1
+          fi
+          set -a
+          source .template.env
+          set +a
+          echo "APP_NAME=$APP_NAME" >> $GITHUB_ENV
+          echo "APP_PATH=$APP_PATH" >> $GITHUB_ENV
+          echo "INTERNAL_PORT=$INTERNAL_PORT" >> $GITHUB_ENV
+
+      - name: 3. Login no Registry Interno do Forgejo
+        run: echo "${{ secrets.FORGEJO_TOKEN }}" | docker login forgejo:3000 -u ${{ vars.REGISTRY_USER }} --password-stdin
+
+      - name: 4. Build e Push da Imagem Docker
+        run: |
+          IMAGE_TAG="forgejo:3000/${{ github.repository }}:${{ github.sha }}"
+          IMAGE_LATEST="forgejo:3000/${{ github.repository }}:latest"
+
+          docker build -t "$IMAGE_TAG" -t "$IMAGE_LATEST" .
+          docker push "$IMAGE_TAG"
+          docker push "$IMAGE_LATEST"
+
+      - name: 5. Deploy e Roteamento Automático no Traefik
+        run: |
+          docker stop ${{ env.APP_NAME }} || true
+          docker rm ${{ env.APP_NAME }} || true
+
+          docker run -d \
+            --name ${{ env.APP_NAME }} \
+            --network devops-net \
+            --restart unless-stopped \
+            --label "traefik.enable=true" \
+            --label "traefik.http.routers.${{ env.APP_NAME }}.rule=PathPrefix(\`${{ env.APP_PATH }}\`)" \
+            --label "traefik.http.routers.${{ env.APP_NAME }}.entrypoints=web" \
+            --label "traefik.http.middlewares.${{ env.APP_NAME }}-strip.stripprefix.prefixes=${{ env.APP_PATH }}" \
+            --label "traefik.http.routers.${{ env.APP_NAME }}.middlewares=${{ env.APP_NAME }}-strip" \
+            --label "traefik.http.services.${{ env.APP_NAME }}.loadbalancer.server.port=${{ env.INTERNAL_PORT }}" \
+            forgejo:3000/${{ github.repository }}:latest
+
+      - name: 6. Limpeza de imagens antigas
+        run: docker image prune -f
