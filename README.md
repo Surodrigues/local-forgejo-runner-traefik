@@ -189,4 +189,4 @@ git push origin main
 
 ---
 
-*Gerado com IA — Google Gemini (LLM desenvolvida pelo Google).*
+*Gerado com ajuda de IA — Google Gemini (LLM desenvolvida pelo Google).*
