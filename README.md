@@ -138,3 +138,6 @@ Comandos Úteis de Manutenção
 • Ver logs do Runner: docker logs -f forgejo-runner
 • Reiniciar toda a plataforma: docker compose restart
 • Listar aplicações no ar: docker ps
+
+___
+Gerado com IA — Google Gemini (LLM desenvolvida pelo Google).
