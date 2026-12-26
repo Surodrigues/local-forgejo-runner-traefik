@@ -1,58 +1,71 @@
-Plataforma Local de Git e CI/CD (projeto-forgejo)
+# 🚀 Plataforma Local de Git e CI/CD (`projeto-forgejo`)
 
-Solução completa e leve para hospedar repositórios Git, imagens Docker e deploy contínuo (CI/CD) dentro da sua própria rede local — sem depender de serviços em nuvem ou configurações complexas de servidor.
+> Solução completa, leve e replicável para hospedar repositórios Git, imagens Docker e deploy contínuo (CI/CD) dentro da sua própria rede local — sem depender de serviços em nuvem.
 
-Como Funciona
+---
 
-Toda a plataforma roda em contêineres conectados na mesma rede interna (devops-net):
-1. Traefik (Proxy Reverso): Recebe todos os acessos na porta 80 e direciona automaticamente para o Forgejo ou para cada aplicação publicada.
-2. Forgejo (Git + Registry): Hospeda o código-fonte da equipe e armazena as imagens Docker geradas.
-3. Forgejo Runner (Automação): Escuta alterações na branch main, constrói a imagem Docker do projeto e coloca o contêiner no ar automaticamente.
-Endereços na rede local:
-• Interface Git (Forgejo): http://<nome-do-servidor>/forgejo/
-• Aplicações publicadas: http://<nome-do-servidor>/<caminho-da-app>
+## 🏗️ Arquitetura da Solução
 
-Pré-requisitos
+Todos os serviços rodam isolados em contêineres conectados na mesma rede interna (`devops-net`):
 
-1. Docker instalado na máquina servidora (Docker Desktop no Windows ou Docker Engine no Linux).
-2. Liberar o Registry interno via HTTP:
-	• No Windows (Docker Desktop): Abra Settings > Docker Engine, adicione "insecure-registries": ["forgejo:3000"] no JSON e clique em Apply & restart.
-	• No Linux: Adicione "insecure-registries": ["forgejo:3000"] em /etc/docker/daemon.json e rode sudo systemctl restart docker.
-3. Firewall (Windows): Libere a entrada na porta TCP 80 no Windows Defender Firewall para que outros computadores da rede acessem o servidor.
+| Componente | Papel na Arquitetura | Acesso |
+| :--- | :--- | :--- |
+| **Traefik** | Proxy reverso automático na porta `80` | Entrada única da rede |
+| **Forgejo** | Servidor Git + Container Registry integrado | `http://<servidor>/forgejo/` |
+| **Forgejo Runner** | Executa pipelines de build e sobe os apps no push | Interno (`devops-net`) |
+| **Aplicações** | Contêineres publicados automaticamente | `http://<servidor>/<app>` |
 
-Instalação Passo a Passo (Servidor)
+---
 
+## 📋 Pré-requisitos no Servidor
 
-1. Preparar os arquivos de ambiente
+Antes de iniciar a instalação na máquina que servirá como host:
 
-Clone este repositório na máquina servidora e crie os arquivos .env a partir dos exemplos:
-bash
+1. **Docker instalado:** Docker Desktop (Windows) ou Docker Engine + Compose (Linux).
+2. **Liberar o Registry interno via HTTP (`insecure-registries`):**
+   * **Windows (Docker Desktop):** Abra *Settings > Docker Engine*, adicione a linha abaixo no JSON e clique em **Apply & restart**:
+     ```json
+     {
+       "insecure-registries": ["forgejo:3000"]
+     }
+     ```
+   * **Linux:** Adicione `"insecure-registries": ["forgejo:3000"]` em `/etc/docker/daemon.json` e execute `sudo systemctl restart docker`.
+3. **Firewall (apenas Windows):** Libere a entrada na **porta TCP 80** no *Windows Defender Firewall* para que outros computadores da rede acessem o servidor.
+
+---
+
+## ⚙️ Instalação do Servidor (Passo a Passo)
+
+### Passo 1: Preparar os arquivos de ambiente
+Clone este repositório na máquina servidora e crie os arquivos `.env` a partir dos modelos:
+
+```bash
 cp .traefik.env.example .traefik.env
 cp .forgejo.env.example .forgejo.env
 cp .runner.env.example .runner.env
-Use o código com cuidado.
-Abra o arquivo .forgejo.env e substitua seu-servidor pelo nome (hostname) ou IP da máquina na sua rede local:
-env
+```
+
+Edite o arquivo **`.forgejo.env`** substituindo `seu-servidor` pelo nome (hostname) ou IP da máquina na rede local:
+
+```env
 FORGEJO__server__DOMAIN=nome-do-seu-pc
 FORGEJO__server__ROOT_URL=http://nome-do-seu-pc/forgejo/
-Use o código com cuidado.
+```
 
-2. Subir o Traefik e o Forgejo
-
-bash
+### Passo 2: Subir o Traefik e o Forgejo
+```bash
 docker compose up -d traefik forgejo
-Use o código com cuidado.
+```
 
-3. Criar o usuário Admin e gerar o token do Runner
+### Passo 3: Criar o Administrador e Gerar o Token do Runner
+1. Acesse **`http://<nome-do-seu-pc>/forgejo/`** no navegador e conclua a instalação inicial criando a conta de administrador.
+2. No menu do seu avatar (canto superior direito), acesse **Administração do Site > Actions > Runners**.
+3. Clique em **Create new runner** e copie o token gerado.
 
-1. Acesse http://<nome-do-seu-pc>/forgejo/ no navegador e finalize a instalação criando a conta de administrador.
-2. No menu do seu avatar (canto superior direito), vá em Administração do Site > Actions > Runners.
-3. Clique em Create new runner e copie o token exibido.
+### Passo 4: Configurar e Registrar o Runner
+Crie a pasta de dados e o arquivo `config.yml` do Runner:
 
-4. Configurar e registrar o Runner
-
-Crie a pasta de configuração do Runner e registre-o na rede interna:
-bash
+```bash
 mkdir -p ./runner-data
 
 cat << 'EOF' > ./runner-data/config.yml
@@ -71,73 +84,109 @@ container:
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
 EOF
-Use o código com cuidado.
-Agora execute o registro substituindo <SEU_TOKEN> pelo código copiado:
-• No Windows (Git Bash):bash
-MSYS_NO_PATHCONV=1 docker run --rm -it --network devops-net -v "$(pwd)/runner-data:/data" -w /data data.forgejo.org/forgejo/runner:13 forgejo-runner register --no-interactive --instance http://forgejo:3000 --token <SEU_TOKEN> --name runner-local --labels docker:docker://docker:27-cli,ubuntu-latest:docker://node:22-bookworm
-Use o código com cuidado.
-• No Linux:bash
-docker run --rm -it --network devops-net -v "$(pwd)/runner-data:/data" -w /data data.forgejo.org/forgejo/runner:13 forgejo-runner register --no-interactive --instance http://forgejo:3000 --token <SEU_TOKEN> --name runner-local --labels docker:docker://docker:27-cli,ubuntu-latest:docker://node:22-bookworm
-Use o código com cuidado.
+```
 
-5. Iniciar toda a plataforma
+Execute o comando de registro correspondente ao seu sistema operacional (substituindo `<SEU_TOKEN>`):
 
-bash
+* **Windows (Git Bash):**
+  ```bash
+  MSYS_NO_PATHCONV=1 docker run --rm -it \
+    --network devops-net \
+    -v "$(pwd)/runner-data:/data" \
+    -w /data \
+    data.forgejo.org/forgejo/runner:13 \
+    forgejo-runner register --no-interactive \
+    --instance http://forgejo:3000 \
+    --token <SEU_TOKEN> \
+    --name runner-local \
+    --labels docker:docker://docker:27-cli,ubuntu-latest:docker://node:22-bookworm
+  ```
+
+* **Linux:**
+  ```bash
+  docker run --rm -it \
+    --network devops-net \
+    -v "$(pwd)/runner-data:/data" \
+    -w /data \
+    data.forgejo.org/forgejo/runner:13 \
+    forgejo-runner register --no-interactive \
+    --instance http://forgejo:3000 \
+    --token <SEU_TOKEN> \
+    --name runner-local \
+    --labels docker:docker://docker:27-cli,ubuntu-latest:docker://node:22-bookworm
+  ```
+
+### Passo 5: Iniciar toda a plataforma
+```bash
 docker compose up -d
-Use o código com cuidado.
-Volte na tela Actions > Runners do Forgejo e confirme que o runner-local está com status verde (Idle).
+```
+> **Verificação:** Volte em **Administração do Site > Actions > Runners** e confirme que o `runner-local` está com o status verde (**Idle**).
 
-Configuração Única da Organização
+---
 
-Para que todos os projetos compartilhem as credenciais de deploy sem precisar configurar repositório por repositório:
-1. Crie um Token Pessoal: Vá em Configurações do Usuário > Aplicações > Gerenciar Tokens de Acesso, gere um token com permissão package: Read and Write e copie.
-2. Crie uma Organização no Forgejo (botão + no topo > Nova Organização) para agrupar os projetos da equipe.
-3. Acesse Configurações da Organização > Actions:
-	• Em Secrets, crie FORGEJO_TOKEN colando o token gerado.
-	• Em Variables, crie REGISTRY_USER informando seu nome de usuário do Forgejo.
+## 🏢 Configuração da Organização (Credenciais Compartilhadas)
 
-Como Publicar uma Nova Aplicação (Guia do Desenvolvedor)
+Configure uma única vez na **Organização** do Forgejo para que todos os repositórios da equipe herdem as credenciais de deploy automaticamente:
 
-Para ativar o deploy automático no seu projeto, siga os passos abaixo no seu computador local:
+1. **Gerar Token Pessoal:** Vá em *Configurações do Usuário > Aplicações > Gerenciar Tokens de Acesso*, crie um token com permissão **`package: Read and Write`** e copie.
+2. **Criar Organização:** Clique no botão `+` no topo > *Nova Organização* para agrupar os projetos da equipe.
+3. **Cadastrar Credenciais:** Acesse *Configurações da Organização > Actions*:
+   * Na aba **Secrets**, crie `FORGEJO_TOKEN` colando o token copiado.
+   * Na aba **Variables**, crie `REGISTRY_USER` informando seu nome de usuário no Forgejo.
 
-1. Garanta que seu projeto tenha um Dockerfile
+---
 
-Na pasta raiz do seu projeto, deve existir um arquivo Dockerfile funcional que gere a imagem da sua aplicação.
+## 💻 Guia do Desenvolvedor: Como Publicar uma Aplicação
 
-2. Copie os arquivos da pasta app-template/ para o seu projeto
+Para ativar o deploy automático em qualquer projeto da Organização:
 
-No repositório local da sua aplicação, crie a pasta oculta .forgejo/workflows/ e copie os dois arquivos de app-template/ para os seguintes locais:
-• Copie app-template/.template.env para a raiz do seu projeto.
-• Copie app-template/template-deploy.yml para dentro da pasta .forgejo/workflows/ do seu projeto.
-A estrutura final do seu projeto ficará assim:
-Mostrar código
-Baixar SVG do diagrama
-(Dica via terminal: estando dentro da pasta meu-projeto/, você pode rodar mkdir -p .forgejo/workflows e copiar os arquivos para lá).
+### 1. Adicione um `Dockerfile`
+Garanta que existe um arquivo `Dockerfile` funcional na raiz do repositório da sua aplicação.
 
-3. Configure o .template.env do seu projeto
+### 2. Copie os templates para o seu projeto
+Crie a pasta oculta `.forgejo/workflows/` no seu repositório e copie os dois arquivos da pasta `app-template/` deste projeto:
 
-Abra o arquivo .template.env que você acabou de colar na raiz e preencha com os dados da sua aplicação:
-env
-APP_NAME=sistema-estoque     # Nome único para o contêiner (sem espaços ou acentos)
-APP_PATH=/estoque            # Caminho na URL: http://<servidor>/estoque
-INTERNAL_PORT=80             # Porta em que sua app roda dentro do contêiner (ex: 80, 3000, 8080)
-Use o código com cuidado.
+* `app-template/.template.env` ➡️ **Raiz do seu projeto**
+* `app-template/template-deploy.yml` ➡️ **Dentro de `.forgejo/workflows/`**
 
-4. Faça o Push para a main
+```text
+meu-projeto/
+├── .template.env                 <-- Colado na raiz
+├── Dockerfile                   <-- Arquivo Docker do seu projeto
+├── src/                         <-- Código-fonte
+└── .forgejo/
+    └── workflows/
+        └── template-deploy.yml  <-- Colado dentro de .forgejo/workflows/
+```
 
-Envie os novos arquivos para o repositório no Forgejo:
-bash
+### 3. Preencha o `.template.env`
+Abra o arquivo **`.template.env`** na raiz do seu projeto e ajuste os três valores:
+
+```env
+APP_NAME=sistema-estoque     # Nome único do contêiner (sem espaços ou acentos)
+APP_PATH=/estoque            # Rota na URL: http://<servidor>/estoque
+INTERNAL_PORT=80             # Porta interna exposta no Dockerfile (ex: 80, 3000, 8080)
+```
+
+### 4. Envie para a branch `main`
+```bash
 git add .template.env .forgejo/workflows/template-deploy.yml
 git commit -m "ci: configura deploy automatico"
 git push origin main
-Use o código com cuidado.
-Pronto! Acompanhe a execução na aba Actions do seu repositório no Forgejo. Assim que finalizar, sua aplicação estará acessível em http://<nome-do-servidor>/estoque.
+```
+> **Acompanhamento:** Veja o progresso na aba **Actions** do repositório. Assim que concluir, o sistema estará disponível em `http://<nome-do-servidor>/estoque`.
 
-Comandos Úteis de Manutenção
+---
 
-• Ver logs do Runner: docker logs -f forgejo-runner
-• Reiniciar toda a plataforma: docker compose restart
-• Listar aplicações no ar: docker ps
+## 🛠️ Comandos Úteis de Manutenção
 
-___
-Gerado com IA — Google Gemini (LLM desenvolvida pelo Google).
+| Ação | Comando |
+| :--- | :--- |
+| **Acompanhar logs do Runner** | `docker logs -f forgejo-runner` |
+| **Reiniciar todos os serviços** | `docker compose restart` |
+| **Listar aplicações publicadas** | `docker ps` |
+| **Parar toda a plataforma** | `docker compose down` |
+
+---
+
+*Gerado com IA — Google Gemini (LLM desenvolvida pelo Google).*
